@@ -21,12 +21,14 @@ class ReceiptFormatter {
 
   static const int lineWidth = 32;
 
+  static int widthForFontSize(String printerFontSize) =>
+      printerFontSize == 'large_bold' ? 16 : lineWidth;
+
   static String padBoth(String left, String right, {int width = lineWidth}) {
     final remaining = width - (left.length + right.length);
     if (remaining >= 1) {
       return '$left${' ' * remaining}$right';
     }
-    // Wrap onto two lines cleanly so 58mm thermal never breaks mid-number.
     return '$left\n${right.padLeft(width)}';
   }
 
@@ -46,9 +48,9 @@ class ReceiptFormatter {
     return lines;
   }
 
-  /// Generates the 32-char 58mm thermal receipt text.
-  /// Fixes: case-insensitive grouping for both summary & Keterangan item,
-  /// and safe 32-char wrapping.
+  /// Generates thermal receipt text.
+  /// Groups identical `(name, unit, price)` in main lines, and in `Keterangan item:`
+  /// automatically shows per-price breakdown if the same commodity has multiple prices.
   static String formatThermalText({
     required String storeName,
     required String storeAddress,
@@ -56,19 +58,21 @@ class ReceiptFormatter {
     required String farmerName,
     required DateTime dateTime,
     required List<NotaItem> items,
+    int width = lineWidth,
   }) {
     final buf = StringBuffer();
-    final cleanStore = storeName.trim().isEmpty ? 'Lapak Hasil Bumi' : storeName.trim();
+    final cleanStore =
+        storeName.trim().isEmpty ? 'Lapak Hasil Bumi' : storeName.trim();
     buf.writeln(cleanStore);
 
     final addr = storeAddress.trim();
     final wa = storeWhatsapp.trim();
     if (addr.isNotEmpty && wa.isNotEmpty) {
-      for (final line in wrapLine('$addr | Wa:$wa')) {
+      for (final line in wrapLine('$addr | Wa:$wa', width: width)) {
         buf.writeln(line);
       }
     } else if (addr.isNotEmpty) {
-      for (final line in wrapLine(addr)) {
+      for (final line in wrapLine(addr, width: width)) {
         buf.writeln(line);
       }
     } else if (wa.isNotEmpty) {
@@ -78,15 +82,16 @@ class ReceiptFormatter {
     final tglStr = AppFormatters.formatDateTimeNota(dateTime);
     final headerMeta =
         farmerName.trim().isNotEmpty ? '${farmerName.trim()} | $tglStr' : tglStr;
-    for (final line in wrapLine(headerMeta)) {
+    for (final line in wrapLine(headerMeta, width: width)) {
       buf.writeln(line);
     }
-    buf.writeln('=' * lineWidth);
+    buf.writeln('=' * width);
 
     final grouped = <String, _GroupedItem>{};
     final detailOrder = <String>[];
     final detailDisplayNames = <String, String>{};
-    final detailQtyStrings = <String, List<String>>{};
+    // Map<normName, Map<roundedPrice, List<qtyStr>>>
+    final detailByPrice = <String, Map<int, List<String>>>{};
 
     var validWeighingCount = 0;
     double grandTotal = 0;
@@ -98,17 +103,18 @@ class ReceiptFormatter {
       validWeighingCount++;
       final unit = item.unit.trim().isEmpty ? 'Kg' : item.unit.trim();
       final normName = name.toLowerCase();
+      final priceInt = item.price.round();
 
-      // Case-insensitive grouping for Keterangan item
       if (!detailDisplayNames.containsKey(normName)) {
         detailDisplayNames[normName] = name;
         detailOrder.add(normName);
-        detailQtyStrings[normName] = [];
+        detailByPrice[normName] = {};
       }
-      detailQtyStrings[normName]!.add(AppFormatters.formatQty(item.qty));
+      detailByPrice[normName]!
+          .putIfAbsent(priceInt, () => [])
+          .add(AppFormatters.formatQty(item.qty));
 
-      // Case-insensitive grouping for main receipt lines
-      final key = '$normName|${unit.toLowerCase()}|${item.price.round()}';
+      final key = '$normName|${unit.toLowerCase()}|$priceInt';
       final group = grouped.putIfAbsent(
         key,
         () => _GroupedItem(
@@ -126,18 +132,23 @@ class ReceiptFormatter {
       final qtyStr = AppFormatters.formatQty(g.totalQty);
       if (g.price > 0) {
         buf.writeln(g.displayName);
-        final left = '$qtyStr ${g.unit} x ${AppFormatters.rupiah(g.price, withPrefix: false)}';
+        final left =
+            '$qtyStr ${g.unit} x ${AppFormatters.rupiah(g.price, withPrefix: false)}';
         final right = AppFormatters.rupiah(g.totalAmount, withPrefix: false);
-        buf.writeln(padBoth(left, right));
+        buf.writeln(padBoth(left, right, width: width));
       } else {
-        buf.writeln(padBoth(g.displayName, '$qtyStr ${g.unit}'));
+        buf.writeln(padBoth(g.displayName, '$qtyStr ${g.unit}', width: width));
       }
     }
 
-    buf.writeln('=' * lineWidth);
+    buf.writeln('=' * width);
     if (grandTotal > 0) {
       buf.writeln(
-        padBoth('Total:', AppFormatters.rupiah(grandTotal, withPrefix: true).replaceAll(' ', '')),
+        padBoth(
+          'Total:',
+          AppFormatters.rupiah(grandTotal, withPrefix: true).replaceAll(' ', ''),
+          width: width,
+        ),
       );
     }
 
@@ -146,10 +157,24 @@ class ReceiptFormatter {
       buf.writeln('Keterangan item:');
       for (final normName in detailOrder) {
         final display = detailDisplayNames[normName]!;
-        final qtys = detailQtyStrings[normName]!;
-        final fullLine = '$display (${qtys.length}) : ${qtys.join(' + ')}';
-        for (final line in wrapLine(fullLine)) {
-          buf.writeln(line);
+        final priceMap = detailByPrice[normName]!;
+        if (priceMap.length <= 1) {
+          final qtys = priceMap.values.first;
+          final fullLine = '$display (${qtys.length}) : ${qtys.join(' + ')}';
+          for (final line in wrapLine(fullLine, width: width)) {
+            buf.writeln(line);
+          }
+        } else {
+          for (final entry in priceMap.entries) {
+            final priceLabel = entry.key > 0
+                ? '@${AppFormatters.rupiah(entry.key, withPrefix: false)}'
+                : 'Tanpa Harga';
+            final fullLine =
+                '$display ($priceLabel) : ${entry.value.join(' + ')}';
+            for (final line in wrapLine(fullLine, width: width)) {
+              buf.writeln(line);
+            }
+          }
         }
       }
     }
@@ -159,7 +184,10 @@ class ReceiptFormatter {
     return buf.toString();
   }
 
-  static String formatFromTransaction(NotaTransaction trx) {
+  static String formatFromTransaction(
+    NotaTransaction trx, {
+    int width = lineWidth,
+  }) {
     return formatThermalText(
       storeName: trx.storeName,
       storeAddress: trx.storeAddress,
@@ -167,6 +195,7 @@ class ReceiptFormatter {
       farmerName: trx.farmerName,
       dateTime: trx.dateTime,
       items: trx.items,
+      width: width,
     );
   }
 }

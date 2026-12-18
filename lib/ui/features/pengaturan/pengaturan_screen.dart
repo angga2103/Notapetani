@@ -332,6 +332,48 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  Text(
+                    'Ukuran Font Cetak Thermal',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Standar Tebal'),
+                        selected: appState.settings.printerFontSize == 'normal_bold',
+                        onSelected: (_) => appState.updateSettings(
+                          appState.settings.copyWith(
+                            printerFontSize: 'normal_bold',
+                          ),
+                        ),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Tinggi & Jelas (Rekomendasi)'),
+                        selected: appState.settings.printerFontSize == 'tall_bold',
+                        onSelected: (_) => appState.updateSettings(
+                          appState.settings.copyWith(
+                            printerFontSize: 'tall_bold',
+                          ),
+                        ),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Ekstra Besar (2x2)'),
+                        selected: appState.settings.printerFontSize == 'large_bold',
+                        onSelected: (_) => appState.updateSettings(
+                          appState.settings.copyWith(
+                            printerFontSize: 'large_bold',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -357,6 +399,8 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                                       '${appState.settings.storeName}',
                                       fallbackMac: appState.settings.printerMac,
                                       fallbackName: appState.settings.printerName,
+                                      printerFontSize:
+                                          appState.settings.printerFontSize,
                                     );
                                     if (context.mounted) {
                                       SnackbarHelper.showSuccess(
@@ -431,6 +475,48 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                                 : const Color(0xFFB45309),
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Ukuran Font Cetak Thermal',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Standar Tebal'),
+                        selected: appState.settings.printerFontSize == 'normal_bold',
+                        onSelected: (_) => appState.updateSettings(
+                          appState.settings.copyWith(
+                            printerFontSize: 'normal_bold',
+                          ),
+                        ),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Tinggi & Jelas (Rekomendasi)'),
+                        selected: appState.settings.printerFontSize == 'tall_bold',
+                        onSelected: (_) => appState.updateSettings(
+                          appState.settings.copyWith(
+                            printerFontSize: 'tall_bold',
+                          ),
+                        ),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Ekstra Besar (2x2)'),
+                        selected: appState.settings.printerFontSize == 'large_bold',
+                        onSelected: (_) => appState.updateSettings(
+                          appState.settings.copyWith(
+                            printerFontSize: 'large_bold',
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   Row(

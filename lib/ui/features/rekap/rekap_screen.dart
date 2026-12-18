@@ -620,7 +620,12 @@ class _RekapScreenState extends State<RekapScreen> {
                   onPressed: () {
                     NotaPreviewSheet.show(
                       context,
-                      notaText: ReceiptFormatter.formatFromTransaction(trx),
+                      notaText: ReceiptFormatter.formatFromTransaction(
+                        trx,
+                        width: ReceiptFormatter.widthForFontSize(
+                          appState.settings.printerFontSize,
+                        ),
+                      ),
                       farmerWhatsapp: trx.farmerWhatsapp,
                       settings: appState.settings,
                     );

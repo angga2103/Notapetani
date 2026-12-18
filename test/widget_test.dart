@@ -37,5 +37,28 @@ void main() {
       expect(text.contains('Cabe (2) : 12,5 + 10'), isTrue);
       expect(text.contains('Jumlah item : 2'), isTrue);
     });
+
+    test('separates same commodity with different prices and labels Keterangan item', () {
+      final text = ReceiptFormatter.formatThermalText(
+        storeName: 'Lapak Maju',
+        storeAddress: 'Jl. Tani 1',
+        storeWhatsapp: '08123456789',
+        farmerName: 'Pak Budi',
+        dateTime: DateTime(2026, 12, 18, 10, 30),
+        items: const [
+          NotaItem(id: '1', name: 'Timun', qty: 10, unit: 'Kg', price: 5000),
+          NotaItem(id: '2', name: 'Timun', qty: 20, unit: 'Kg', price: 4000),
+          NotaItem(id: '3', name: 'Timun', qty: 30, unit: 'Kg', price: 3500),
+        ],
+      );
+
+      expect(text.contains('10 Kg x 5.000'), isTrue);
+      expect(text.contains('20 Kg x 4.000'), isTrue);
+      expect(text.contains('30 Kg x 3.500'), isTrue);
+      expect(text.contains('Timun (@5.000) : 10'), isTrue);
+      expect(text.contains('Timun (@4.000) : 20'), isTrue);
+      expect(text.contains('Timun (@3.500) : 30'), isTrue);
+      expect(text.contains('Rp235.000'), isTrue);
+    });
   });
 }

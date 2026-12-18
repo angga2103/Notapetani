@@ -13,46 +13,76 @@ import '../../../services/whatsapp_service.dart';
 import '../../core/app_state.dart';
 import 'widgets/nota_preview_sheet.dart';
 
+class _WeighingEntry {
+  _WeighingEntry({required double qty, required double price})
+      : qtyController = TextEditingController(text: AppFormatters.formatQty(qty)),
+        priceController = TextEditingController(
+          text: price > 0 ? price.round().toString() : '',
+        );
+
+  final TextEditingController qtyController;
+  final TextEditingController priceController;
+
+  double get qty => AppFormatters.parseQty(qtyController.text);
+  double get price => AppFormatters.parsePrice(priceController.text);
+  double get subtotal => qty * price;
+
+  void dispose() {
+    qtyController.dispose();
+    priceController.dispose();
+  }
+}
+
 class _CommodityDraft {
   _CommodityDraft({
     String? name,
     String? unit,
-    String? priceText,
-    List<double>? weights,
+    String? defaultPriceText,
+    List<_WeighingEntry>? entries,
   })  : nameController = TextEditingController(text: name ?? ''),
         unitController = TextEditingController(text: unit ?? 'Kg'),
-        priceController = TextEditingController(text: priceText ?? ''),
-        qtyController = TextEditingController(),
-        qtyFocusNode = FocusNode(),
-        weights = List<double>.from(weights ?? const []);
+        newQtyController = TextEditingController(),
+        newPriceController = TextEditingController(text: defaultPriceText ?? ''),
+        newQtyFocusNode = FocusNode(),
+        entries = List<_WeighingEntry>.from(entries ?? const []);
 
   final TextEditingController nameController;
   final TextEditingController unitController;
-  final TextEditingController priceController;
-  final TextEditingController qtyController;
-  final FocusNode qtyFocusNode;
-  final List<double> weights;
+  final TextEditingController newQtyController;
+  final TextEditingController newPriceController;
+  final FocusNode newQtyFocusNode;
+  final List<_WeighingEntry> entries;
 
-  double get price => AppFormatters.parsePrice(priceController.text);
-
-  List<double> get effectiveWeights {
-    final pending = AppFormatters.parseQty(qtyController.text);
-    if (pending > 0) {
-      return [...weights, pending];
+  List<({double qty, double price})> get effectiveWeighings {
+    final result = <({double qty, double price})>[];
+    for (final e in entries) {
+      if (e.qty > 0) {
+        result.add((qty: e.qty, price: e.price));
+      }
     }
-    return weights;
+    final pendingQty = AppFormatters.parseQty(newQtyController.text);
+    if (pendingQty > 0) {
+      final pendingPrice = AppFormatters.parsePrice(newPriceController.text);
+      result.add((qty: pendingQty, price: pendingPrice));
+    }
+    return result;
   }
 
-  double get totalQty => effectiveWeights.fold<double>(0, (s, w) => s + w);
+  double get totalQty =>
+      effectiveWeighings.fold<double>(0, (s, w) => s + w.qty);
 
-  double get totalAmount => totalQty * price;
+  double get totalAmount =>
+      effectiveWeighings.fold<double>(0, (s, w) => s + (w.qty * w.price));
 
   void dispose() {
     nameController.dispose();
     unitController.dispose();
-    priceController.dispose();
-    qtyController.dispose();
-    qtyFocusNode.dispose();
+    newQtyController.dispose();
+    newPriceController.dispose();
+    newQtyFocusNode.dispose();
+    for (final e in entries) {
+      e.dispose();
+    }
   }
 }
 
@@ -121,20 +151,25 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
       }
       _drafts.clear();
 
-      // Group items with same (name, unit, price) into a single commodity card with multiple weights!
+      // Group by (name, unit) regardless of price so multi-price weighings
+      // for the same vegetable stay together in one card!
       final grouped = <String, _CommodityDraft>{};
       for (final item in trx.items) {
         final key =
-            '${item.name.trim().toLowerCase()}|${item.unit.trim().toLowerCase()}|${item.price.round()}';
+            '${item.name.trim().toLowerCase()}|${item.unit.trim().toLowerCase()}';
         final existing = grouped[key];
+        final entry = _WeighingEntry(qty: item.qty, price: item.price);
         if (existing != null) {
-          existing.weights.add(item.qty);
+          existing.entries.add(entry);
+          if (item.price > 0) {
+            existing.newPriceController.text = item.price.round().toString();
+          }
         } else {
           grouped[key] = _CommodityDraft(
             name: item.name,
             unit: item.unit,
-            priceText: item.price > 0 ? item.price.round().toString() : '',
-            weights: [item.qty],
+            defaultPriceText: item.price > 0 ? item.price.round().toString() : '',
+            entries: [entry],
           );
         }
       }
@@ -182,9 +217,12 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
       setState(() {
         _drafts[0].nameController.clear();
         _drafts[0].unitController.text = 'Kg';
-        _drafts[0].priceController.clear();
-        _drafts[0].qtyController.clear();
-        _drafts[0].weights.clear();
+        _drafts[0].newQtyController.clear();
+        _drafts[0].newPriceController.clear();
+        for (final e in _drafts[0].entries) {
+          e.dispose();
+        }
+        _drafts[0].entries.clear();
       });
       return;
     }
@@ -195,17 +233,18 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
   }
 
   void _commitWeight(_CommodityDraft draft, {String? overrideRaw}) {
-    final raw = overrideRaw ?? draft.qtyController.text;
+    final raw = overrideRaw ?? draft.newQtyController.text;
     final val = AppFormatters.parseQty(raw);
     if (val <= 0) {
       SnackbarHelper.showWarning(context, 'Masukkan angka timbangan > 0.');
       return;
     }
+    final price = AppFormatters.parsePrice(draft.newPriceController.text);
     setState(() {
-      draft.weights.add(val);
-      draft.qtyController.clear();
+      draft.entries.add(_WeighingEntry(qty: val, price: price));
+      draft.newQtyController.clear();
     });
-    draft.qtyFocusNode.requestFocus();
+    draft.newQtyFocusNode.requestFocus();
   }
 
   List<NotaItem> _buildNotaItems() {
@@ -217,16 +256,14 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
       final unit = d.unitController.text.trim().isEmpty
           ? 'Kg'
           : d.unitController.text.trim();
-      final price = d.price;
-      for (final w in d.effectiveWeights) {
-        if (w <= 0) continue;
+      for (final w in d.effectiveWeighings) {
         items.add(
           NotaItem(
             id: _uuid.v4(),
             name: name,
-            qty: w,
+            qty: w.qty,
             unit: unit,
-            price: price,
+            price: w.price,
             sortOrder: order++,
           ),
         );
@@ -235,12 +272,19 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
     return items;
   }
 
-  double get _grandTotal =>
-      _drafts.fold<double>(0, (sum, d) => sum + (d.nameController.text.trim().isEmpty ? 0 : d.totalAmount));
+  double get _grandTotal => _drafts.fold<double>(
+        0,
+        (sum, d) =>
+            sum + (d.nameController.text.trim().isEmpty ? 0 : d.totalAmount),
+      );
 
   int get _totalTimbangan => _drafts.fold<int>(
         0,
-        (sum, d) => sum + (d.nameController.text.trim().isEmpty ? 0 : d.effectiveWeights.length),
+        (sum, d) =>
+            sum +
+            (d.nameController.text.trim().isEmpty
+                ? 0
+                : d.effectiveWeighings.length),
       );
 
   String _buildCurrentReceiptText(AppState appState) {
@@ -252,6 +296,7 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
       farmerName: _farmerNameController.text.trim(),
       dateTime: _selectedDateTime,
       items: items,
+      width: ReceiptFormatter.widthForFontSize(appState.settings.printerFontSize),
     );
   }
 
@@ -304,7 +349,10 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
     );
 
     if (!mounted) return;
-    final notaText = ReceiptFormatter.formatFromTransaction(saved);
+    final notaText = ReceiptFormatter.formatFromTransaction(
+      saved,
+      width: ReceiptFormatter.widthForFontSize(appState.settings.printerFontSize),
+    );
     _resetForm(appState);
 
     await _showSaveSuccessDialog(
@@ -389,6 +437,8 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
                                     notaText,
                                     fallbackMac: appState.settings.printerMac,
                                     fallbackName: appState.settings.printerName,
+                                    printerFontSize:
+                                        appState.settings.printerFontSize,
                                   );
                                   if (ctx.mounted) {
                                     SnackbarHelper.showSuccess(
@@ -469,16 +519,25 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
       appBar: AppBar(
         title: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                Icons.receipt_long_rounded,
-                color: theme.colorScheme.primary,
-                size: 20,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/images/app_logo.png',
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.receipt_long_rounded,
+                    color: theme.colorScheme.primary,
+                    size: 20,
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 10),
@@ -573,9 +632,7 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
                           optionsBuilder: (textEditingValue) {
                             final q = textEditingValue.text.trim().toLowerCase();
                             if (q.isEmpty) {
-                              return appState.farmers
-                                  .take(6)
-                                  .map((f) => f.name);
+                              return appState.farmers.take(6).map((f) => f.name);
                             }
                             return appState.farmers
                                 .where((f) => f.name.toLowerCase().contains(q))
@@ -615,21 +672,14 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
                           },
                         ),
                         const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 3,
-                              child: TextField(
-                                controller: _farmerWaController,
-                                keyboardType: TextInputType.phone,
-                                decoration: const InputDecoration(
-                                  labelText: 'No. WhatsApp (Opsional)',
-                                  hintText: '0812...',
-                                  prefixIcon: Icon(Icons.chat_outlined),
-                                ),
-                              ),
-                            ),
-                          ],
+                        TextField(
+                          controller: _farmerWaController,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'No. WhatsApp (Opsional)',
+                            hintText: '0812...',
+                            prefixIcon: Icon(Icons.chat_outlined),
+                          ),
                         ),
                         const SizedBox(height: 10),
                         Row(
@@ -702,7 +752,7 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
                       ),
                     ),
                     Text(
-                      'Tips: ketik ".." di Qty untuk tambah cepat',
+                      'Harga tiap timbangan bisa berbeda',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -807,6 +857,8 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
                                     _buildCurrentReceiptText(appState),
                                     fallbackMac: appState.settings.printerMac,
                                     fallbackName: appState.settings.printerName,
+                                    printerFontSize:
+                                        appState.settings.printerFontSize,
                                   );
                                   if (context.mounted) {
                                     SnackbarHelper.showSuccess(
@@ -852,7 +904,9 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
     AppState appState,
   ) {
     final theme = Theme.of(context);
-    final weights = draft.weights;
+    final unit = draft.unitController.text.trim().isEmpty
+        ? 'Kg'
+        : draft.unitController.text.trim();
 
     return Card(
       child: Padding(
@@ -894,60 +948,61 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
             ),
             const SizedBox(height: 8),
 
-            // Nama Barang with Autocomplete
-            Autocomplete<String>(
-              optionsBuilder: (val) {
-                final q = val.text.trim().toLowerCase();
-                if (q.isEmpty) {
-                  return appState.catalog.take(6).map((c) => c.name);
-                }
-                return appState.catalog
-                    .where((c) => c.name.toLowerCase().contains(q))
-                    .take(8)
-                    .map((c) => c.name);
-              },
-              onSelected: (selected) {
-                draft.nameController.text = selected;
-                final match = appState.catalog.where(
-                  (c) => c.name.toLowerCase() == selected.toLowerCase(),
-                );
-                if (match.isNotEmpty) {
-                  draft.unitController.text = match.first.lastUnit;
-                  if (match.first.lastPrice > 0 &&
-                      draft.priceController.text.trim().isEmpty) {
-                    draft.priceController.text =
-                        match.first.lastPrice.round().toString();
-                  }
-                }
-                setState(() {});
-                draft.qtyFocusNode.requestFocus();
-              },
-              fieldViewBuilder: (ctx, textCtrl, focusNode, onSubmitted) {
-                if (textCtrl.text != draft.nameController.text) {
-                  textCtrl.value = draft.nameController.value;
-                }
-                return TextField(
-                  controller: textCtrl,
-                  focusNode: focusNode,
-                  textCapitalization: TextCapitalization.words,
-                  onChanged: (v) {
-                    draft.nameController.text = v;
-                    setState(() {});
-                  },
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Barang',
-                    hintText: 'Contoh: Cabe, Jagung, Blonceng...',
-                    prefixIcon: Icon(Icons.inventory_2_outlined),
-                  ),
-                );
-              },
-            ),
-
-            const SizedBox(height: 10),
-
-            // Satuan (ketik bebas) + Harga Satuan
+            // Nama Barang + Satuan
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Expanded(
+                  flex: 3,
+                  child: Autocomplete<String>(
+                    optionsBuilder: (val) {
+                      final q = val.text.trim().toLowerCase();
+                      if (q.isEmpty) {
+                        return appState.catalog.take(6).map((c) => c.name);
+                      }
+                      return appState.catalog
+                          .where((c) => c.name.toLowerCase().contains(q))
+                          .take(8)
+                          .map((c) => c.name);
+                    },
+                    onSelected: (selected) {
+                      draft.nameController.text = selected;
+                      final match = appState.catalog.where(
+                        (c) => c.name.toLowerCase() == selected.toLowerCase(),
+                      );
+                      if (match.isNotEmpty) {
+                        draft.unitController.text = match.first.lastUnit;
+                        if (match.first.lastPrice > 0 &&
+                            draft.newPriceController.text.trim().isEmpty) {
+                          draft.newPriceController.text =
+                              match.first.lastPrice.round().toString();
+                        }
+                      }
+                      setState(() {});
+                      draft.newQtyFocusNode.requestFocus();
+                    },
+                    fieldViewBuilder: (ctx, textCtrl, focusNode, onSubmitted) {
+                      if (textCtrl.text != draft.nameController.text) {
+                        textCtrl.value = draft.nameController.value;
+                      }
+                      return TextField(
+                        controller: textCtrl,
+                        focusNode: focusNode,
+                        textCapitalization: TextCapitalization.words,
+                        onChanged: (v) {
+                          draft.nameController.text = v;
+                          setState(() {});
+                        },
+                        decoration: const InputDecoration(
+                          labelText: 'Nama Barang',
+                          hintText: 'Timun, Cabe...',
+                          prefixIcon: Icon(Icons.inventory_2_outlined),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   flex: 2,
                   child: TextField(
@@ -956,21 +1011,7 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
                     onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'Satuan',
-                      hintText: 'Kg / Bj / dll',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: draft.priceController,
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Harga / Satuan',
-                      hintText: '0',
-                      prefixText: 'Rp ',
+                      hintText: 'Kg / Bj',
                     ),
                   ),
                 ),
@@ -979,7 +1020,7 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
 
             const SizedBox(height: 8),
 
-            // Quick-pick unit chips (still freely editable above!)
+            // Quick-pick unit chips (still freely editable above)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -1006,9 +1047,98 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
 
             const Divider(height: 20),
 
-            // Practical Repeated Weighing Section
+            // Existing Editable Weighing Rows (each has its own Qty & Price!)
+            if (draft.entries.isNotEmpty) ...[
+              Text(
+                'Daftar Timbangan (tap angka/harga untuk edit)',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...List.generate(draft.entries.length, (wIdx) {
+                final entry = draft.entries[wIdx];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 24,
+                        child: Text(
+                          '${wIdx + 1}.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: entry.qtyController,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            labelText: 'Berat',
+                            suffixText: unit,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6),
+                        child: Text('×', style: TextStyle(fontWeight: FontWeight.w700)),
+                      ),
+                      Expanded(
+                        flex: 3,
+                        child: TextField(
+                          controller: entry.priceController,
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            labelText: 'Harga',
+                            prefixText: 'Rp ',
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Hapus baris timbangan',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () {
+                          setState(() {
+                            final removed = draft.entries.removeAt(wIdx);
+                            removed.dispose();
+                          });
+                        },
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: Colors.red.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              const SizedBox(height: 4),
+            ],
+
+            // Quick Add New Weighing Bar: [ Berat ] + [ Harga ] + [ + Timbang ]
             Text(
-              'Timbangan / Qty',
+              'Tambah Timbangan Baru',
               style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w700,
                 color: theme.colorScheme.onSurfaceVariant,
@@ -1018,9 +1148,10 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
             Row(
               children: [
                 Expanded(
+                  flex: 2,
                   child: TextField(
-                    controller: draft.qtyController,
-                    focusNode: draft.qtyFocusNode,
+                    controller: draft.newQtyController,
+                    focusNode: draft.newQtyFocusNode,
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     textInputAction: TextInputAction.done,
@@ -1034,49 +1165,43 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
                     },
                     onSubmitted: (_) => _commitWeight(draft),
                     decoration: InputDecoration(
-                      hintText: 'Ketik berat/qty (cth: 12.5)',
-                      suffixText: draft.unitController.text.trim().isEmpty
-                          ? 'Kg'
-                          : draft.unitController.text.trim(),
+                      labelText: 'Berat/Qty',
+                      hintText: '10',
+                      suffixText: unit,
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                FilledButton.tonalIcon(
+                Expanded(
+                  flex: 3,
+                  child: TextField(
+                    controller: draft.newPriceController,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Harga',
+                      hintText: '0',
+                      prefixText: 'Rp ',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonal(
                   onPressed: () => _commitWeight(draft),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Timbang'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add_rounded, size: 18),
+                      SizedBox(width: 2),
+                      Text('Timbang'),
+                    ],
+                  ),
                 ),
               ],
             ),
-
-            if (weights.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: List.generate(weights.length, (wIdx) {
-                  final unit = draft.unitController.text.trim().isEmpty
-                      ? 'Kg'
-                      : draft.unitController.text.trim();
-                  return InputChip(
-                    label: Text(
-                      '${AppFormatters.formatQty(weights[wIdx])} $unit',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12,
-                      ),
-                    ),
-                    onDeleted: () {
-                      setState(() {
-                        weights.removeAt(wIdx);
-                      });
-                    },
-                    visualDensity: VisualDensity.compact,
-                  );
-                }),
-              ),
-            ],
 
             if (draft.totalQty > 0) ...[
               const SizedBox(height: 10),
@@ -1094,7 +1219,7 @@ class _BuatNotaScreenState extends State<BuatNotaScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '${draft.effectiveWeights.length}x timbang • Total ${AppFormatters.formatQty(draft.totalQty)} ${draft.unitController.text.trim().isEmpty ? 'Kg' : draft.unitController.text.trim()}',
+                      '${draft.effectiveWeighings.length}x timbang • Total ${AppFormatters.formatQty(draft.totalQty)} $unit',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,

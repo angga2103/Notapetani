@@ -110,8 +110,9 @@ class NotaPreviewSheet extends StatelessWidget {
                         notaText,
                         style: const TextStyle(
                           fontFamily: 'monospace',
-                          fontSize: 13,
-                          height: 1.38,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          height: 1.4,
                           color: Color(0xFF1F2937),
                         ),
                       ),
@@ -180,6 +181,7 @@ class NotaPreviewSheet extends StatelessWidget {
                                   notaText,
                                   fallbackMac: settings.printerMac,
                                   fallbackName: settings.printerName,
+                                  printerFontSize: settings.printerFontSize,
                                 );
                                 if (context.mounted) {
                                   SnackbarHelper.showSuccess(

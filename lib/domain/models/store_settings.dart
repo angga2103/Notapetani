@@ -5,6 +5,7 @@ class StoreSettings {
     this.storeWhatsapp = '',
     this.printerMac,
     this.printerName,
+    this.printerFontSize = 'tall_bold',
     this.transactionsSinceBackup = 0,
   });
 
@@ -13,6 +14,9 @@ class StoreSettings {
   final String storeWhatsapp;
   final String? printerMac;
   final String? printerName;
+
+  /// `'normal_bold'`, `'tall_bold'` (1x2 bold), or `'large_bold'` (2x2 bold)
+  final String printerFontSize;
   final int transactionsSinceBackup;
 
   StoreSettings copyWith({
@@ -21,6 +25,7 @@ class StoreSettings {
     String? storeWhatsapp,
     String? printerMac,
     String? printerName,
+    String? printerFontSize,
     int? transactionsSinceBackup,
     bool clearPrinter = false,
   }) {
@@ -30,6 +35,7 @@ class StoreSettings {
       storeWhatsapp: storeWhatsapp ?? this.storeWhatsapp,
       printerMac: clearPrinter ? null : (printerMac ?? this.printerMac),
       printerName: clearPrinter ? null : (printerName ?? this.printerName),
+      printerFontSize: printerFontSize ?? this.printerFontSize,
       transactionsSinceBackup:
           transactionsSinceBackup ?? this.transactionsSinceBackup,
     );
@@ -41,6 +47,7 @@ class StoreSettings {
         'storeWhatsapp': storeWhatsapp,
         'printerMac': printerMac,
         'printerName': printerName,
+        'printerFontSize': printerFontSize,
         'transactionsSinceBackup': transactionsSinceBackup,
       };
 
@@ -50,6 +57,7 @@ class StoreSettings {
         storeWhatsapp: (map['storeWhatsapp'] as String?) ?? '',
         printerMac: map['printerMac'] as String?,
         printerName: map['printerName'] as String?,
+        printerFontSize: (map['printerFontSize'] as String?) ?? 'tall_bold',
         transactionsSinceBackup:
             (map['transactionsSinceBackup'] as num?)?.toInt() ?? 0,
       );

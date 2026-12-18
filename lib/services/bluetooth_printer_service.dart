@@ -127,6 +127,7 @@ class BluetoothPrinterService extends ChangeNotifier {
     String receiptText, {
     String? fallbackMac,
     String? fallbackName,
+    String printerFontSize = 'tall_bold',
   }) async {
     _busy = true;
     _lastError = null;
@@ -152,11 +153,44 @@ class BluetoothPrinterService extends ChangeNotifier {
       final bytes = <int>[];
       bytes.addAll(generator.reset());
 
-      for (final line in receiptText.split('\n')) {
+      final bodyStyle = switch (printerFontSize) {
+        'large_bold' => const PosStyles(
+            align: PosAlign.left,
+            bold: true,
+            width: PosTextSize.size2,
+            height: PosTextSize.size2,
+          ),
+        'normal_bold' => const PosStyles(
+            align: PosAlign.left,
+            bold: true,
+            width: PosTextSize.size1,
+            height: PosTextSize.size1,
+          ),
+        _ => const PosStyles(
+            align: PosAlign.left,
+            bold: true,
+            width: PosTextSize.size1,
+            height: PosTextSize.size2,
+          ),
+      };
+
+      const highlightStyle = PosStyles(
+        align: PosAlign.left,
+        bold: true,
+        width: PosTextSize.size1,
+        height: PosTextSize.size2,
+      );
+
+      final lines = receiptText.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        final line = lines[i];
+        final isHeaderOrTotal = i == 0 || line.startsWith('Total:');
         bytes.addAll(
           generator.text(
             line,
-            styles: const PosStyles(align: PosAlign.left),
+            styles: isHeaderOrTotal && printerFontSize != 'large_bold'
+                ? highlightStyle
+                : bodyStyle,
           ),
         );
       }
