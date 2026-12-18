@@ -30,6 +30,7 @@ class _RekapScreenState extends State<RekapScreen> {
 
   List<NotaTransaction> _transactions = const [];
   bool _loadingList = false;
+  int _lastLoadedRevision = -1;
 
   @override
   void initState() {
@@ -272,6 +273,12 @@ class _RekapScreenState extends State<RekapScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
+    if (_lastLoadedRevision != appState.dataRevision && !_loadingList) {
+      _lastLoadedRevision = appState.dataRevision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadTransactions();
+      });
+    }
     final theme = Theme.of(context);
     final stats = appState.stats;
     final filteredGrandTotal =

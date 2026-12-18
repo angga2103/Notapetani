@@ -24,6 +24,7 @@ class AppState extends ChangeNotifier {
 
   bool _loading = true;
   int _tabIndex = 0;
+  int _dataRevision = 0;
   NotaTransaction? _editingTransaction;
 
   StoreSettings get settings => _settings;
@@ -32,6 +33,7 @@ class AppState extends ChangeNotifier {
   DashboardStats get stats => _stats;
   bool get loading => _loading;
   int get tabIndex => _tabIndex;
+  int get dataRevision => _dataRevision;
   NotaTransaction? get editingTransaction => _editingTransaction;
 
   NotaRepository get repository => _repo;
@@ -49,6 +51,7 @@ class AppState extends ChangeNotifier {
     _farmers = await _repo.getFarmers();
     _catalog = await _repo.getCatalogSuggestions();
     _stats = await _repo.getDashboardStats();
+    _dataRevision++;
     notifyListeners();
   }
 
